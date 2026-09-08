@@ -1,12 +1,10 @@
 import Scan from "../models/Scan.js";
-import axios from "axios";
-import FormData from "form-data";
-import fs from "fs";
 
 export const uploadImage = async (req, res) => {
   try {
     console.log("📦 FILE RECEIVED:", req.file);
 
+    // Check if image was uploaded
     if (!req.file) {
       return res.status(400).json({
         success: false,
@@ -14,45 +12,82 @@ export const uploadImage = async (req, res) => {
       });
     }
 
-    const formData = new FormData();
-    formData.append(
-      "image",
-      fs.createReadStream(req.file.path)
-    );
+    // Get patient information from request
+    const {
+      patientId,
+      patientName,
+      email,
+      age,
+      gender,
+      lesionSite,
+    } = req.body;
 
-    console.log("🚀 Sending to AI...");
+    // Temporary demo AI result
+    // --------------------------------
+    // We will replace this with the
+    // real trained model later.
+    // --------------------------------
 
-    const aiResponse = await axios.post(
-      "http://localhost:5001/predict",
-      formData,
-      {
-        headers: formData.getHeaders(),
-      }
-    );
+    const prediction = "Pre-cancerous Lesion";
 
-    console.log("🤖 AI RESPONSE:", aiResponse.data);
+    const probabilities = {
+      precancerous: 78.4,
+      normal: 14.2,
+      cancerous: 7.4,
+    };
 
-    const { prediction, confidence } = aiResponse.data;
+    const confidence = probabilities.precancerous;
 
+    const riskLevel = "Moderate Risk";
+
+    // Image URL
+    const imageUrl = `/uploads/${req.file.filename}`;
+
+    // Save screening to MongoDB
     const scan = await Scan.create({
-      patientName: req.body.patientName || "Unknown",
-      email: req.body.email || "unknown@gmail.com",
-      imageUrl: `/uploads/${req.file.filename}`,
+      patientId: patientId || "UNKNOWN",
+
+      patientName: patientName || "Unknown",
+
+      email: email || "",
+
+      age: age ? Number(age) : undefined,
+
+      gender: gender || "",
+
+      lesionSite: lesionSite || "",
+
+      imageUrl,
+
       prediction,
+
       confidence,
+
+      probabilities,
+
+      riskLevel,
     });
 
+    console.log("✅ SCAN SAVED:", scan._id);
+
+    // Return result
     return res.status(201).json({
       success: true,
+
+      message: "Image uploaded and screening created successfully",
+
       scan,
     });
 
   } catch (error) {
-    console.log("❌ ERROR:", error.message);
+    console.error("❌ UPLOAD ERROR:", error);
 
     return res.status(500).json({
       success: false,
-      message: error.message,
+
+      message: "Failed to process screening",
+
+      error: error.message,
     });
   }
 };

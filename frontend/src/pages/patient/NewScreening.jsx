@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -10,6 +11,8 @@ import {
   Microscope,
 } from "lucide-react";
 
+const API_URL = "http://localhost:5000/api/upload/image";
+
 export default function PatientNewScreening() {
   const navigate = useNavigate();
 
@@ -20,66 +23,190 @@ export default function PatientNewScreening() {
   const [gender, setGender] = useState("Male");
   const [lesionSite, setLesionSite] = useState("Tongue");
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+
+  // ==========================================
+  // IMAGE SELECTION
+  // ==========================================
+
   const handleFileChange = (event) => {
     const selectedFile = event.target.files[0];
 
     if (!selectedFile) return;
 
-    const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/dicom",
-    ];
+    const allowedTypes = ["image/jpeg", "image/png"];
 
     if (!allowedTypes.includes(selectedFile.type)) {
-      alert("Please upload a JPG, PNG, or DICOM image.");
+      setUploadError("Please upload a JPG or PNG image.");
+      setFile(null);
+      event.target.value = "";
       return;
     }
 
     if (selectedFile.size > 10 * 1024 * 1024) {
-      alert("File size must be less than 10 MB.");
+      setUploadError("File size must be less than 10 MB.");
+      setFile(null);
+      event.target.value = "";
       return;
     }
 
+    setUploadError("");
     setFile(selectedFile);
   };
 
-  const handleAnalyze = (event) => {
+  // ==========================================
+  // IMAGE UPLOAD AND AI ANALYSIS
+  // ==========================================
+
+  const handleAnalyze = async (event) => {
     event.preventDefault();
 
     if (!file) {
-      alert("Please upload a picture of the lesion first.");
+      setUploadError("Please upload an oral image first.");
       return;
     }
 
     if (!patientId.trim()) {
-      alert("Please enter your Patient ID.");
+      setUploadError("Please enter your Patient ID.");
       return;
     }
 
-    if (!age) {
-      alert("Please enter your age.");
+    if (!age || Number(age) < 1 || Number(age) > 120) {
+      setUploadError("Please enter a valid age between 1 and 120.");
       return;
     }
 
-    const imageUrl = URL.createObjectURL(file);
+    setUploadError("");
+    setIsSubmitting(true);
 
-    navigate("/patient/screening-result", {
-      state: {
-        patientId,
-        age,
-        gender,
-        lesionSite,
-        fileName: file.name,
-        imageUrl,
-      },
-    });
+    const imagePreview = URL.createObjectURL(file);
+
+    try {
+      const formData = new FormData();
+
+      formData.append("image", file);
+      formData.append("patientId", patientId.trim());
+      formData.append("age", age);
+      formData.append("gender", gender);
+      formData.append("lesionSite", lesionSite);
+
+      const response = await fetch(API_URL, {
+        method: "POST",
+        body: formData,
+      });
+
+      const result = await response.json();
+
+      console.log("COMPLETE AI RESPONSE:", result);
+
+      // ==========================================
+      // INVALID IMAGE
+      // ==========================================
+
+      if (result.status === "rejected") {
+        navigate("/patient/screening-result", {
+          state: {
+            status: "rejected",
+            prediction: result.prediction || "INVALID",
+            confidence: result.confidence,
+            message: result.message,
+
+            patientId,
+            age,
+            gender,
+            lesionSite,
+
+            fileName: file.name,
+            imagePreview,
+          },
+        });
+
+        return;
+      }
+
+      // ==========================================
+      // VALID ORAL IMAGE + LESION RESULT
+      // ==========================================
+
+      if (response.ok && result.status === "accepted") {
+        const lesionAnalysis = result.lesionAnalysis || null;
+
+        // Check that all three category scores arrived
+        if (
+          !lesionAnalysis ||
+          !lesionAnalysis.probabilities ||
+          !["Normal", "Pre-cancerous", "Cancerous"].every(
+            (category) =>
+              Number.isFinite(
+                Number(lesionAnalysis.probabilities[category])
+              )
+          )
+        ) {
+          throw new Error(
+            "Image was accepted, but the three-category lesion results were not received. Check the backend response."
+          );
+        }
+
+        navigate("/patient/screening-result", {
+          state: {
+            status: "accepted",
+
+            // Three-category lesion result
+            prediction: lesionAnalysis.prediction,
+            confidence: lesionAnalysis.confidence,
+            probabilities: lesionAnalysis.probabilities,
+            lesionAnalysis,
+
+            // Image Gate result
+            imageGate: result.imageGate || null,
+
+            message: lesionAnalysis.message || result.message,
+
+            // Patient information
+            patientId,
+            age,
+            gender,
+            lesionSite,
+
+            // Uploaded image
+            fileName: file.name,
+            imagePreview,
+            imageUrl: imagePreview,
+            backendImageUrl: result.imageUrl,
+          },
+        });
+
+        return;
+      }
+
+      throw new Error(
+        result.message || "Unable to process the uploaded image."
+      );
+
+    } catch (error) {
+      URL.revokeObjectURL(imagePreview);
+
+      console.error("IMAGE UPLOAD ERROR:", error);
+
+      setUploadError(
+        error.message ||
+          "Unable to connect to the screening server. Please try again."
+      );
+
+    } finally {
+      setIsSubmitting(false);
+    }
   };
+
+  // ==========================================
+  // USER INTERFACE
+  // ==========================================
 
   return (
     <div className="min-h-screen bg-[#F4F7FB] text-[#163B53]">
 
-      {/* Header */}
+      {/* HEADER */}
       <header className="h-[52px] bg-white border-b border-gray-200 flex items-center px-7">
 
         <button
@@ -88,10 +215,7 @@ export default function PatientNewScreening() {
           className="flex items-center gap-1 text-[#3C7295] hover:text-[#174C6D] transition mr-4"
         >
           <ArrowLeft size={17} />
-
-          <span className="text-sm font-medium">
-            Back
-          </span>
+          <span className="text-sm font-medium">Back</span>
         </button>
 
         <h1 className="text-[17px] font-semibold">
@@ -100,13 +224,12 @@ export default function PatientNewScreening() {
 
       </header>
 
-
-      {/* Main */}
+      {/* MAIN */}
       <main className="p-7">
 
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_270px] gap-5">
 
-          {/* LEFT */}
+          {/* LEFT SECTION */}
           <form
             onSubmit={handleAnalyze}
             className="bg-white rounded-xl border border-gray-200 shadow-sm p-7"
@@ -116,8 +239,7 @@ export default function PatientNewScreening() {
               Upload Your Oral Lesion Image
             </h2>
 
-
-            {/* Upload */}
+            {/* IMAGE UPLOAD */}
             <label
               htmlFor="patient-lesion-image"
               className="h-[210px] border-2 border-dashed border-[#CBD7DE] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-[#F8FBFD] transition"
@@ -152,7 +274,7 @@ export default function PatientNewScreening() {
                   </p>
 
                   <p className="text-[13px] text-gray-400 mt-2">
-                    Supports JPG, PNG, DICOM formats
+                    Supports JPG and PNG formats
                   </p>
                 </>
               )}
@@ -160,20 +282,19 @@ export default function PatientNewScreening() {
               <input
                 id="patient-lesion-image"
                 type="file"
-                accept=".jpg,.jpeg,.png,.dcm,image/jpeg,image/png"
+                accept=".jpg,.jpeg,.png,image/jpeg,image/png"
                 onChange={handleFileChange}
                 className="hidden"
+                disabled={isSubmitting}
               />
 
             </label>
 
-
-            {/* Patient information */}
+            {/* PATIENT INFORMATION */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-4 mt-5">
 
-              {/* Patient ID */}
+              {/* PATIENT ID */}
               <div>
-
                 <label className="block text-[11px] font-medium text-gray-500 mb-1">
                   PATIENT ID
                 </label>
@@ -184,14 +305,12 @@ export default function PatientNewScreening() {
                   onChange={(e) => setPatientId(e.target.value)}
                   className="w-full h-[40px] border border-gray-300 rounded-lg px-3 text-sm text-gray-700 outline-none focus:border-[#0D4D70]"
                   placeholder="PAT-2342"
+                  disabled={isSubmitting}
                 />
-
               </div>
 
-
-              {/* Age */}
+              {/* AGE */}
               <div>
-
                 <label className="block text-[11px] font-medium text-gray-500 mb-1">
                   AGE
                 </label>
@@ -204,14 +323,12 @@ export default function PatientNewScreening() {
                   onChange={(e) => setAge(e.target.value)}
                   className="w-full h-[40px] border border-gray-300 rounded-lg px-3 text-sm text-gray-700 outline-none focus:border-[#0D4D70]"
                   placeholder="45"
+                  disabled={isSubmitting}
                 />
-
               </div>
 
-
-              {/* Gender */}
+              {/* GENDER */}
               <div>
-
                 <label className="block text-[11px] font-medium text-gray-500 mb-1">
                   GENDER
                 </label>
@@ -220,26 +337,16 @@ export default function PatientNewScreening() {
                   value={gender}
                   onChange={(e) => setGender(e.target.value)}
                   className="w-full h-[40px] border border-gray-300 rounded-lg px-3 text-sm text-gray-700 bg-white outline-none focus:border-[#0D4D70]"
+                  disabled={isSubmitting}
                 >
-                  <option value="Male">
-                    Male
-                  </option>
-
-                  <option value="Female">
-                    Female
-                  </option>
-
-                  <option value="Other">
-                    Other
-                  </option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
                 </select>
-
               </div>
 
-
-              {/* Lesion site */}
+              {/* LESION SITE */}
               <div>
-
                 <label className="block text-[11px] font-medium text-gray-500 mb-1">
                   LESION SITE
                 </label>
@@ -248,67 +355,58 @@ export default function PatientNewScreening() {
                   value={lesionSite}
                   onChange={(e) => setLesionSite(e.target.value)}
                   className="w-full h-[40px] border border-gray-300 rounded-lg px-3 text-sm text-gray-700 bg-white outline-none focus:border-[#0D4D70]"
+                  disabled={isSubmitting}
                 >
-
-                  <option value="Tongue">
-                    Tongue
-                  </option>
-
-                  <option value="Gums">
-                    Gums
-                  </option>
-
-                  <option value="Buccal Mucosa">
-                    Buccal Mucosa
-                  </option>
-
-                  <option value="Lips">
-                    Lips
-                  </option>
-
-                  <option value="Palate">
-                    Palate
-                  </option>
-
-                  <option value="Floor of Mouth">
-                    Floor of Mouth
-                  </option>
-
-                  <option value="Other">
-                    Other
-                  </option>
-
+                  <option value="Tongue">Tongue</option>
+                  <option value="Gums">Gums</option>
+                  <option value="Buccal Mucosa">Buccal Mucosa</option>
+                  <option value="Lips">Lips</option>
+                  <option value="Palate">Palate</option>
+                  <option value="Floor of Mouth">Floor of Mouth</option>
+                  <option value="Other">Other</option>
                 </select>
-
               </div>
 
             </div>
 
+            {/* ERROR MESSAGE */}
+            {uploadError && (
+              <div className="mt-4 bg-red-50 border border-red-200 text-red-600 rounded-lg p-3 text-sm">
+                {uploadError}
+              </div>
+            )}
 
-            {/* Analyze */}
+            {/* ANALYZE BUTTON */}
             <button
               type="submit"
-              className="w-full h-[48px] mt-5 bg-[#0D4D70] hover:bg-[#093D59] text-white rounded-lg flex items-center justify-center gap-2 font-medium text-sm transition"
+              disabled={isSubmitting}
+              className={`w-full h-[48px] mt-5 text-white rounded-lg flex items-center justify-center gap-2 font-medium text-sm transition ${
+                isSubmitting
+                  ? "bg-gray-400 cursor-not-allowed"
+                  : "bg-[#0D4D70] hover:bg-[#093D59]"
+              }`}
             >
               <Microscope size={17} />
 
-              Check Image
+              {isSubmitting ? "Analyzing Image..." : "Check Image"}
             </button>
+
+            {isSubmitting && (
+              <p className="text-center text-xs text-gray-400 mt-3">
+                Please wait while both AI models analyze your image.
+              </p>
+            )}
 
           </form>
 
-
-          {/* RIGHT TIPS */}
+          {/* RIGHT PHOTO TIPS */}
           <aside className="bg-white rounded-xl border border-gray-200 shadow-sm p-6">
 
             <h2 className="text-[12px] font-bold tracking-wide text-gray-600 mb-4">
               PHOTO TIPS
             </h2>
 
-
-            {/* Tip 1 */}
             <div className="flex gap-3 mb-4">
-
               <div className="text-yellow-500 mt-0.5">
                 <Lightbulb size={20} />
               </div>
@@ -316,13 +414,9 @@ export default function PatientNewScreening() {
               <p className="text-[13px] leading-[19px] text-gray-500">
                 Take the picture in good natural or clinical lighting.
               </p>
-
             </div>
 
-
-            {/* Tip 2 */}
             <div className="flex gap-3 mb-4">
-
               <div className="text-gray-400 mt-0.5">
                 <Ruler size={20} />
               </div>
@@ -331,13 +425,9 @@ export default function PatientNewScreening() {
                 Capture the complete affected area and some surrounding
                 healthy tissue.
               </p>
-
             </div>
 
-
-            {/* Tip 3 */}
             <div className="flex gap-3 mb-4">
-
               <div className="text-[#0D8BA8] mt-0.5">
                 <Search size={20} />
               </div>
@@ -345,13 +435,9 @@ export default function PatientNewScreening() {
               <p className="text-[13px] leading-[19px] text-gray-500">
                 Keep the camera focused and avoid blurry pictures.
               </p>
-
             </div>
 
-
-            {/* Tip 4 */}
             <div className="flex gap-3 mb-5">
-
               <div className="text-red-400 mt-0.5">
                 <Ban size={20} />
               </div>
@@ -360,44 +446,29 @@ export default function PatientNewScreening() {
                 Avoid reflections from saliva, flash, or strong overhead
                 lighting.
               </p>
-
             </div>
 
-
-            {/* Disclaimer */}
+            {/* DISCLAIMER */}
             <div className="bg-[#FFF2C9] rounded-lg p-3">
-
               <p className="text-[12px] leading-[18px] text-[#956C25]">
-
-                <span className="font-bold">
-                  Important:
-                </span>{" "}
-
-                This screening is for preliminary support only and does not
-                replace a professional medical diagnosis.
-
+                <span className="font-bold">Important:</span>{" "}
+                This screening is for experimental preliminary support only
+                and does not replace a professional medical diagnosis.
               </p>
-
             </div>
 
           </aside>
 
         </div>
 
-
-        {/* Bottom dots */}
+        {/* BOTTOM DOTS */}
         <div className="flex justify-center items-center gap-2 mt-5">
-
           <span className="w-2 h-2 rounded-full bg-gray-300" />
-
           <span className="w-2 h-2 rounded-full bg-[#0D4D70]" />
-
           <span className="w-2 h-2 rounded-full bg-gray-300" />
-
         </div>
 
       </main>
-
     </div>
   );
 }

@@ -2,6 +2,8 @@
 import os
 import torch
 import torch.nn as nn
+import cv2
+import numpy as np
 
 from flask import Flask, request, jsonify
 from flask_cors import CORS
@@ -25,6 +27,18 @@ MODEL_DIR = os.path.join(BASE_DIR, "model")
 
 print("Loading ORALSCAN-AI models...")
 print("Device:", DEVICE)
+
+
+# ==========================================
+# IMAGE QUALITY CONFIGURATION
+# ==========================================
+
+# Provisional threshold based on controlled blur experiments.
+# Images below this score are rejected as blurry.
+BLUR_THRESHOLD = 10.0
+
+print("Blur detection enabled.")
+print("Blur threshold:", BLUR_THRESHOLD)
 
 
 # ==========================================
@@ -146,16 +160,51 @@ CLASS_GROUPS = {
 
 def prepare_image(file):
 
-    image = Image.open(file).convert("RGB")
+    file.stream.seek(0)
+
+    image = Image.open(file.stream).convert("RGB")
 
     tensor = image_transform(image).unsqueeze(0)
+
+    file.stream.seek(0)
 
     return tensor.to(DEVICE)
 
 
 # ==========================================
-# API 1: IMAGE GATE
+# HELPER: CALCULATE IMAGE SHARPNESS
+# VARIANCE OF THE LAPLACIAN
 # ==========================================
+
+def calculate_sharpness(file):
+
+    file.stream.seek(0)
+
+    image = Image.open(file.stream).convert("RGB")
+
+    image_array = np.array(image)
+
+    gray_image = cv2.cvtColor(
+        image_array,
+        cv2.COLOR_RGB2GRAY
+    )
+
+    laplacian = cv2.Laplacian(
+        gray_image,
+        cv2.CV_64F
+    )
+
+    sharpness_score = laplacian.var()
+
+    file.stream.seek(0)
+
+    return float(sharpness_score)
+
+
+# ==========================================
+# API 1: IMAGE GATE + BLUR DETECTION
+# ==========================================
+
 
 @app.route("/predict", methods=["POST"])
 def predict():
@@ -167,35 +216,79 @@ def predict():
         }), 400
 
     try:
+        uploaded_file = request.files["image"]
 
-        image_tensor = prepare_image(request.files["image"])
+        # ----------------------------------
+        # CHECK 1: BLUR DETECTION FIRST
+        # ----------------------------------
+
+        sharpness_score = calculate_sharpness(uploaded_file)
+
+        print("Image sharpness score:", round(sharpness_score, 2))
+        print("Blur threshold:", BLUR_THRESHOLD)
+
+        if sharpness_score < BLUR_THRESHOLD:
+
+            print("Image rejected: insufficient sharpness.")
+
+            return jsonify({
+                "status": "rejected",
+                "reason": "BLURRY_IMAGE",
+                "prediction": "BLURRY",
+                "sharpness_score": round(sharpness_score, 2),
+                "blur_threshold": BLUR_THRESHOLD,
+                "message": (
+                    "Image is too blurry. "
+                    "Please upload a sharper and clearer intraoral image."
+                )
+            }), 200
+
+        # ----------------------------------
+        # CHECK 2: EXISTING ORAL IMAGE GATE
+        # ----------------------------------
+
+        image_tensor = prepare_image(uploaded_file)
 
         with torch.no_grad():
-
             outputs = gate_model(image_tensor)
-
             probabilities = torch.softmax(outputs, dim=1)[0]
-
             predicted_index = torch.argmax(probabilities).item()
 
         prediction = GATE_CLASSES[predicted_index]
-
         confidence = probabilities[predicted_index].item() * 100
 
         if prediction.lower() == "invalid":
 
+            print("Image rejected: invalid/non-oral image.")
+
             return jsonify({
                 "status": "rejected",
+                "reason": "INVALID_IMAGE",
                 "prediction": "INVALID",
                 "confidence": round(confidence, 2),
-                "message": "Please upload a clear intraoral image."
+                "sharpness_score": round(sharpness_score, 2),
+                "blur_threshold": BLUR_THRESHOLD,
+                "message": "Please upload a valid intraoral image."
             }), 200
+
+        # ----------------------------------
+        # IMAGE ACCEPTED
+        # ----------------------------------
+
+        print("Image accepted. Ready for lesion analysis.")
 
         return jsonify({
             "status": "accepted",
+            "reason": None,
             "prediction": "ORAL",
             "confidence": round(confidence, 2),
-            "message": "Oral image accepted. Ready for lesion analysis."
+            "sharpness_score": round(sharpness_score, 2),
+            "blur_threshold": BLUR_THRESHOLD,
+            "message": (
+                "Oral image accepted. "
+                "Image sharpness check passed. "
+                "Ready for lesion analysis."
+            )
         }), 200
 
     except Exception as error:
@@ -206,6 +299,7 @@ def predict():
             "success": False,
             "message": "Image validation failed."
         }), 500
+
 
 
 # ==========================================
@@ -295,6 +389,8 @@ def home():
         "message": "ORALSCAN-AI Backend Running",
         "image_gate": "Loaded",
         "lesion_classifier": "Loaded",
+        "blur_detection": "Enabled",
+        "blur_threshold": BLUR_THRESHOLD,
         "device": str(DEVICE)
     })
 

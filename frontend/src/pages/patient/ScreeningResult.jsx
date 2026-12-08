@@ -6,72 +6,87 @@ export default function PatientScreeningResult() {
   const location = useLocation();
 
   const data = location.state || {};
-
   const patient = data.patient || {};
+  const lesion = data.lesionAnalysis || {};
 
-  const patientId = data.patientId || patient.patientId || "PAT-2342";
+  // PATIENT INFORMATION
+  const patientId = data.patientId || patient.patientId || "—";
   const age = data.age || patient.age || "—";
   const gender = data.gender || patient.gender || "—";
   const lesionSite = data.lesionSite || patient.lesionSite || "—";
 
-  const scanDate =
-    data.scanDate ||
-    new Date().toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
+  const scanDate = new Date(
+    data.createdAt || data.scanDate || Date.now()
+  ).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 
-  const imageUrl = data.imagePreview || data.imageUrl || null;
-
+  // SCREENING RESULT
   const status = data.status || "unknown";
   const isAccepted = status === "accepted";
   const isRejected = status === "rejected";
 
-  // Actual three-category lesion result
-  const lesion = data.lesionAnalysis || {};
-
   const prediction =
     lesion.prediction || data.prediction || "Not available";
 
-  const confidence = Number(
+  const confidenceValue = Number(
     lesion.confidence ?? data.confidence
   );
 
+  const confidence = Number.isFinite(confidenceValue)
+    ? confidenceValue
+    : 0;
+
   const probabilities =
-    lesion.probabilities || data.probabilities || null;
+    lesion.probabilities || data.probabilities || {};
 
   const hasLesionResult =
     isAccepted &&
-    probabilities &&
     ["Normal", "Pre-cancerous", "Cancerous"].every(
       (category) =>
+        probabilities[category] !== undefined &&
+        probabilities[category] !== null &&
         Number.isFinite(Number(probabilities[category]))
     );
 
+  // IMAGE
+  const imageUrl = data.imagePreview || data.imageUrl || null;
+
+  // CLASSIFICATION COLORS
   const categories = [
     {
       name: "Normal",
       color: "#18A879",
-      background: "#E8F8F1",
+      text: "text-green-700",
     },
     {
       name: "Pre-cancerous",
       color: "#D18A16",
-      background: "#FFF5DF",
+      text: "text-amber-700",
     },
     {
       name: "Cancerous",
       color: "#D84B4B",
-      background: "#FDECEC",
+      text: "text-red-700",
     },
   ];
+
+  const resultColor =
+    prediction === "Normal"
+      ? "bg-green-50 text-green-700"
+      : prediction === "Pre-cancerous"
+      ? "bg-amber-50 text-amber-700"
+      : prediction === "Cancerous"
+      ? "bg-red-50 text-red-700"
+      : "bg-gray-100 text-gray-600";
 
   return (
     <div className="min-h-screen bg-[#F2F6FA] text-[#173F59]">
 
       {/* HEADER */}
-      <header className="h-[54px] bg-white border-b border-[#DDE4EA] flex items-center px-7">
+      <header className="h-[60px] bg-white border-b border-[#DDE4EA] flex items-center px-7">
         <button
           onClick={() => navigate("/patient")}
           className="text-[#3C7295] text-sm font-medium hover:text-[#174C6D]"
@@ -81,290 +96,153 @@ export default function PatientScreeningResult() {
 
         <span className="mx-3 text-gray-300">|</span>
 
-        <h1 className="text-[17px] font-semibold">
+        <h1 className="text-[18px] font-semibold">
           Screening Result
         </h1>
       </header>
 
-      <main className="p-6">
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_255px] gap-5">
+      <main className="p-5 md:p-7">
 
-          {/* LEFT SECTION */}
-          <div>
+        {/* THREE TALLER COLUMNS */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_1fr_0.9fr] gap-5 items-stretch">
 
-            {/* RESULT CARD */}
-            <section className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm">
+          {/* LEFT: CLASSIFICATION */}
+          <section className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm min-h-[560px]">
 
-              <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
-
-                <div>
-                  <p className="text-[12px] tracking-wide text-gray-400 font-medium uppercase">
-                    Oral Lesion Screening Result
+            {hasLesionResult ? (
+              <>
+                {/* PREDICTED CATEGORY */}
+                <div className="mb-7">
+                  <p className="text-[12px] tracking-wide text-gray-400 font-semibold uppercase">
+                    Predicted Category
                   </p>
 
-                  <h1 className="text-[28px] font-semibold text-[#16496B] mt-1">
-                    {isAccepted
-                      ? hasLesionResult
-                        ? prediction
-                        : "Oral Image Accepted"
-                      : isRejected
-                      ? "Image Rejected"
-                      : "Screening Unavailable"}
-                  </h1>
+                  <span
+                    className={`inline-block mt-3 px-4 py-2 rounded-lg text-base font-bold ${resultColor}`}
+                  >
+                    {prediction}
+                  </span>
                 </div>
 
-                <div
-                  className={`rounded-full px-4 py-2 text-[13px] font-medium whitespace-nowrap ${
-                    isAccepted
-                      ? "bg-[#DDF7ED] text-[#16845F]"
-                      : isRejected
-                      ? "bg-[#FDE5E5] text-[#C23D3D]"
-                      : "bg-gray-100 text-gray-600"
-                  }`}
-                >
-                  {isAccepted
-                    ? "✓ Accepted"
-                    : isRejected
-                    ? "✕ Rejected"
-                    : "⚠ Unknown Status"}
-                </div>
-
-              </div>
-
-              {/* MESSAGE */}
-              <div
-                className={`mt-6 rounded-xl p-5 border ${
-                  isAccepted
-                    ? "bg-[#F0FAF6] border-[#C7EBDD]"
-                    : isRejected
-                    ? "bg-[#FFF5F5] border-[#F2D0D0]"
-                    : "bg-gray-50 border-gray-200"
-                }`}
-              >
-                <p className="text-[14px] font-semibold mb-2">
-                  {isAccepted
-                    ? "Image validation successful"
-                    : isRejected
-                    ? "Image validation unsuccessful"
-                    : "Unable to retrieve screening status"}
-                </p>
-
-                <p className="text-[13px] leading-6 text-gray-600">
-                  {data.message ||
-                    "Your screening result has been received."}
-                </p>
-              </div>
-
-              {/* IMAGE GATE */}
-              <div className="mt-6">
-
-                <h2 className="text-[12px] font-bold tracking-wide text-gray-400 uppercase mb-4">
-                  Stage 1: Image Validation
-                </h2>
-
-                <div className="bg-[#F5F8FA] rounded-xl p-4">
-                  <p className="text-[12px] text-gray-400 mb-2">
-                    Image Gate Status
+                {/* MODEL SCORE */}
+                <div className="bg-[#F5F8FA] rounded-lg p-5 mt-5 mb-8">
+                  <p className="text-[13px] text-gray-500">
+                    Confidence Score
                   </p>
 
-                  <p className="text-[19px] font-semibold text-[#16496B]">
-                    {isAccepted
-                      ? "Oral Image Accepted"
-                      : isRejected
-                      ? "Invalid Image"
-                      : "Not Available"}
+                  <p className="text-[32px] font-bold text-[#16496B] mt-2">
+                    {confidence.toFixed(2)}%
                   </p>
                 </div>
 
-              </div>
-
-              {/* THREE CATEGORY LESION RESULTS */}
-              {isAccepted && (
+                {/* CLASSIFICATION GRAPHS */}
                 <div className="mt-7">
-
-                  <h2 className="text-[12px] font-bold tracking-wide text-gray-400 uppercase mb-2">
-                    Stage 2: Lesion Classification
+                  <h2 className="text-[14px] font-bold text-[#244B62] mb-7">
+                    Classification
                   </h2>
 
-                  <p className="text-[12px] text-gray-500 mb-5">
-                    Experimental MobileNetV2 classification results
-                  </p>
+                  <div className="space-y-9">
 
-                  {hasLesionResult ? (
-                    <>
-                      {/* PREDICTED CATEGORY */}
-                      <div className="bg-[#F5F8FA] rounded-xl p-5 mb-5">
-                        <p className="text-[12px] text-gray-400 mb-2">
-                          Predicted Category
-                        </p>
+                    {categories.map((category) => {
+                      const score = Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          Number(probabilities[category.name])
+                        )
+                      );
 
-                        <p className="text-[24px] font-bold text-[#16496B]">
-                          {prediction}
-                        </p>
+                      return (
+                        <div key={category.name}>
 
-                        <p className="text-[13px] text-gray-500 mt-2">
-                          Model score: {confidence.toFixed(2)}%
-                        </p>
-                      </div>
+                          <div className="flex justify-between items-center mb-3">
+                            <span className="text-[13px] font-semibold text-[#244B62]">
+                              {category.name}
+                            </span>
 
-                      {/* ALL THREE SCORES */}
-                      <div className="space-y-5">
+                            <span className={`text-[13px] font-semibold ${category.text}`}>
+                              {score.toFixed(2)}%
+                            </span>
+                          </div>
 
-                        {categories.map((category) => {
-                          const score = Number(
-                            probabilities[category.name]
-                          );
+                          <div className="h-[13px] bg-[#EDF1F4] rounded-full overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-500"
+                              style={{
+                                width: `${score}%`,
+                                backgroundColor: category.color,
+                              }}
+                            />
+                          </div>
 
-                          return (
-                            <div key={category.name}>
+                        </div>
+                      );
+                    })}
 
-                              <div className="flex justify-between items-center mb-2">
-                                <span className="text-[14px] font-semibold text-[#244B62]">
-                                  {category.name}
-                                </span>
-
-                                <span className="text-[14px] font-semibold text-[#244B62]">
-                                  {score.toFixed(2)}%
-                                </span>
-                              </div>
-
-                              <div className="h-[11px] bg-[#EDF1F4] rounded-full overflow-hidden">
-                                <div
-                                  className="h-full rounded-full transition-all"
-                                  style={{
-                                    width: `${Math.min(100, Math.max(0, score))}%`,
-                                    backgroundColor: category.color,
-                                  }}
-                                />
-                              </div>
-
-                            </div>
-                          );
-                        })}
-
-                      </div>
-                    </>
-                  ) : (
-                    <div className="rounded-xl bg-[#FFF8E8] border border-[#F1E0B8] p-4">
-                      <p className="text-[13px] font-semibold text-[#946414]">
-                        Lesion result not received
-                      </p>
-
-                      <p className="text-[12px] text-gray-600 mt-2">
-                        The oral image passed validation, but the three-category lesion results were not supplied to this page.
-                      </p>
-                    </div>
-                  )}
-
+                  </div>
                 </div>
+              </>
+            ) : (
+              <div className="bg-red-50 border border-red-200 rounded-xl p-5">
+                <h2 className="text-base font-bold text-red-700">
+                  {isRejected
+                    ? "Image Rejected"
+                    : "Screening Result Unavailable"}
+                </h2>
+
+                <p className="text-sm text-gray-600 mt-3">
+                  {data.message ||
+                    "A classification result could not be displayed."}
+                </p>
+              </div>
+            )}
+
+          </section>
+
+          {/* MIDDLE: UPLOADED IMAGE */}
+          <section className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm min-h-[560px]">
+
+            <h2 className="text-[14px] font-bold text-[#244B62] mb-5">
+              Uploaded Image
+            </h2>
+
+            <div className="rounded-lg overflow-hidden bg-[#1E2932] h-[420px] flex items-center justify-center">
+
+              {imageUrl ? (
+                <img
+                  src={imageUrl}
+                  alt="Uploaded oral image"
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <p className="text-gray-400 text-sm">
+                  No image available
+                </p>
               )}
 
-              {/* UPLOADED IMAGE */}
-              <div className="mt-7">
+            </div>
 
-                <p className="text-[13px] text-gray-500 mb-2">
-                  Uploaded Image
-                </p>
+          </section>
 
-                <div className="relative min-h-[250px] rounded-xl overflow-hidden bg-[#1E2932] border border-[#D7D7D7] flex items-center justify-center">
+          {/* RIGHT: PATIENT INFORMATION */}
+          <aside className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm min-h-[560px]">
 
-                  {imageUrl ? (
-                    <img
-                      src={imageUrl}
-                      alt="Uploaded oral image"
-                      className="max-h-[400px] w-full object-contain"
-                    />
-                  ) : (
-                    <div className="text-gray-400 text-sm">
-                      No image available
-                    </div>
-                  )}
+            <h2 className="text-[13px] font-bold tracking-wide text-gray-400 uppercase mb-8">
+              MY INFORMATION
+            </h2>
 
-                </div>
-              </div>
-
-              {/* DISCLAIMER */}
-              <div className="mt-6 p-4 bg-[#F5F8FA] rounded-xl border border-[#DDE4EA]">
-                <p className="text-[12px] font-semibold text-[#244B62] mb-2">
-                  Important Disclaimer
-                </p>
-
-                <p className="text-[12px] text-gray-500 leading-5">
-                  These are experimental AI classification scores, not
-                  clinically validated diagnostic probabilities. The
-                  Normal category combines Normal and Variation from
-                  Normal dataset classes. This system cannot confirm
-                  or rule out oral cancer. Consult a qualified dental
-                  professional for clinical assessment.
-                </p>
-              </div>
-
-            </section>
-
-            {/* WHAT THIS RESULT MEANS */}
-            <section className="bg-white rounded-xl border border-[#DDE4EA] mt-5 p-5 shadow-sm">
-
-              <h2 className="text-[13px] font-bold tracking-wide text-gray-600 uppercase mb-3">
-                What This Result Means
-              </h2>
-
-              <p className="text-[13px] text-gray-500 leading-6">
-                {isRejected
-                  ? "The Image Gate classified the uploaded image as invalid or non-oral. Please upload a suitable intraoral photograph."
-                  : hasLesionResult
-                  ? `The experimental lesion classifier predicted ${prediction}. The scores shown above represent the model's three grouped output categories. These results require professional clinical assessment.`
-                  : "The uploaded image passed the initial oral image validation stage. Lesion classification results are not available on this page yet."}
-              </p>
-
-            </section>
-
-          </div>
-
-          {/* RIGHT SECTION */}
-          <aside className="space-y-4">
-
-            {/* PATIENT INFORMATION */}
-            <section className="bg-white rounded-xl border border-[#DDE4EA] p-5 shadow-sm">
-
-              <h2 className="text-[12px] font-bold tracking-wide text-gray-400 uppercase mb-4">
-                MY INFORMATION
-              </h2>
-
-              <InfoRow label="Patient ID" value={patientId} />
-              <InfoRow label="Age" value={age === "—" ? "—" : `${age} yrs`} />
-              <InfoRow label="Gender" value={gender} />
-              <InfoRow label="Lesion Site" value={lesionSite} />
-              <InfoRow label="Scan Date" value={scanDate} />
-
-            </section>
-
-            {/* SCREENING INFORMATION */}
-            <section className="bg-white rounded-xl border border-[#DDE4EA] p-5 shadow-sm">
-
-              <h2 className="text-[12px] font-bold tracking-wide text-gray-400 uppercase mb-4">
-                SCREENING INFO
-              </h2>
-
-              <InfoRow label="Analysis" value="Image Based" />
-              <InfoRow label="Model" value="MobileNetV2" />
-              <InfoRow label="Stages" value="Image Gate + Lesion Classification" />
-
-              <InfoRow
-                label="Status"
-                value={
-                  isAccepted
-                    ? "Accepted"
-                    : isRejected
-                    ? "Rejected"
-                    : "Unavailable"
-                }
-              />
-
-            </section>
+            <InfoRow label="Patient ID" value={patientId} />
+            <InfoRow
+              label="Age"
+              value={age === "—" ? "—" : `${age} yrs`}
+            />
+            <InfoRow label="Gender" value={gender} />
+            <InfoRow label="Lesion Site" value={lesionSite} />
+            <InfoRow label="Scan Date" value={scanDate} />
 
             <button
               onClick={() => navigate("/patient/new-screening")}
-              className="w-full h-[43px] bg-[#0D4D70] hover:bg-[#093D59] text-white rounded-xl text-sm font-medium transition"
+              className="w-full h-[46px] mt-7 bg-[#0D4D70] hover:bg-[#093D59] text-white rounded-lg text-sm font-medium transition"
             >
               + New Screening
             </button>
@@ -372,20 +250,32 @@ export default function PatientScreeningResult() {
           </aside>
 
         </div>
+
+        {/* FULL WIDTH DISCLAIMER */}
+        <section className="mt-5 bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm min-h-[110px]">
+
+          <p className="text-[13px] font-bold text-[#244B62] mb-3">
+            Important Disclaimer
+          </p>
+
+          <p className="text-[12px] text-gray-500 leading-6">
+           This result is generated by a trained model to provide an initial screening only. It is not a medical diagnosis. The result may not always be accurate, so please do not rely on it alone. If you notice any unusual changes in your mouth, consult a qualified dentist or doctor for proper examination and advice.
+</p>
+        </section>
+
       </main>
     </div>
   );
 }
 
-
 function InfoRow({ label, value }) {
   return (
-    <div className="flex justify-between gap-4 mb-3">
+    <div className="flex justify-between gap-3 mb-6 pb-5 border-b border-gray-100">
       <span className="text-[12px] text-gray-400">
         {label}
       </span>
 
-      <span className="text-[12px] text-[#244B62] font-medium text-right">
+      <span className="text-[13px] text-[#244B62] font-semibold text-right break-words">
         {value}
       </span>
     </div>

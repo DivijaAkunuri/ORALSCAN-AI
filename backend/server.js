@@ -1,3 +1,4 @@
+
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -10,40 +11,49 @@ dotenv.config();
 
 const app = express();
 
-// Connect Database
-connectDB();
-
-// Middleware
 app.use(cors());
 app.use(express.json());
 
-// Static Upload Folder
-app.use(
-  "/uploads",
-  express.static("uploads")
-);
+app.use("/uploads", express.static("uploads"));
+
+// Health check
+app.get("/", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "OralScan AI Backend Running",
+  });
+});
+
+// Database readiness check
+app.get("/api/health", (req, res) => {
+  res.status(200).json({
+    server: "running",
+    database:
+      app.locals.databaseConnected ? "connected" : "disconnected",
+  });
+});
 
 // Routes
-app.use(
-  "/api/auth",
-  authRoutes
-);
+app.use("/api/auth", authRoutes);
+app.use("/api/upload", uploadRoutes);
 
-app.use(
-  "/api/upload",
-  uploadRoutes
-);
+const PORT = process.env.PORT || 5000;
 
-// Test Route
-app.get("/", (req, res) => {
-  res.send("OralScan AI Backend Running");
-});
+const startServer = async () => {
+  try {
+    // Wait for MongoDB before accepting requests
+    await connectDB();
 
-const PORT =
-  process.env.PORT || 5000;
+    app.locals.databaseConnected = true;
 
-app.listen(PORT, () => {
-  console.log(
-    `Server running on port ${PORT}`
-  );
-});
+    app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+      console.log("MongoDB connection is ready.");
+    });
+  } catch (error) {
+    console.error("Unable to start server:", error.message);
+    process.exit(1);
+  }
+};
+
+startServer();

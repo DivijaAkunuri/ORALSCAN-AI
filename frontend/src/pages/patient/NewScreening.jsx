@@ -16,20 +16,28 @@ const API_URL = "http://localhost:5000/api/upload/image";
 export default function PatientNewScreening() {
   const navigate = useNavigate();
 
+  // Logged-in patient information
+  let user = null;
+
+  try {
+    user = JSON.parse(localStorage.getItem("user") || "null");
+  } catch (error) {
+    console.error("Unable to read user information:", error);
+  }
+
+  const token = user?.token || localStorage.getItem("token");
+  const patientId = user?.patientId || "";
+
   const [file, setFile] = useState(null);
 
-  const [patientId, setPatientId] = useState("PAT-2342");
-  const [age, setAge] = useState("45");
-  const [gender, setGender] = useState("Male");
+  const [age, setAge] = useState("");
+  const [gender, setGender] = useState("");
   const [lesionSite, setLesionSite] = useState("Tongue");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadError, setUploadError] = useState("");
 
-  // ==========================================
   // IMAGE SELECTION
-  // ==========================================
-
   const handleFileChange = (event) => {
     const selectedFile = event.target.files[0];
 
@@ -55,10 +63,7 @@ export default function PatientNewScreening() {
     setFile(selectedFile);
   };
 
-  // ==========================================
   // IMAGE UPLOAD AND AI ANALYSIS
-  // ==========================================
-
   const handleAnalyze = async (event) => {
     event.preventDefault();
 
@@ -67,13 +72,24 @@ export default function PatientNewScreening() {
       return;
     }
 
-    if (!patientId.trim()) {
-      setUploadError("Please enter your Patient ID.");
+    if (!user || user.role !== "Patient" || !token) {
+      setUploadError(
+        "Your login session is missing. Please sign in again."
+      );
+      return;
+    }
+
+    if (!patientId) {
+      setUploadError(
+        "Patient ID is missing. Please sign in again."
+      );
       return;
     }
 
     if (!age || Number(age) < 1 || Number(age) > 120) {
-      setUploadError("Please enter a valid age between 1 and 120.");
+      setUploadError(
+        "Please enter a valid age between 1 and 120."
+      );
       return;
     }
 
@@ -86,13 +102,16 @@ export default function PatientNewScreening() {
       const formData = new FormData();
 
       formData.append("image", file);
-      formData.append("patientId", patientId.trim());
       formData.append("age", age);
       formData.append("gender", gender);
       formData.append("lesionSite", lesionSite);
 
+      // Send authenticated request to backend
       const response = await fetch(API_URL, {
         method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
         body: formData,
       });
 
@@ -100,10 +119,7 @@ export default function PatientNewScreening() {
 
       console.log("COMPLETE AI RESPONSE:", result);
 
-      // ==========================================
       // INVALID IMAGE
-      // ==========================================
-
       if (result.status === "rejected") {
         navigate("/patient/screening-result", {
           state: {
@@ -113,6 +129,7 @@ export default function PatientNewScreening() {
             message: result.message,
 
             patientId,
+            patientName: user.name,
             age,
             gender,
             lesionSite,
@@ -125,14 +142,10 @@ export default function PatientNewScreening() {
         return;
       }
 
-      // ==========================================
       // VALID ORAL IMAGE + LESION RESULT
-      // ==========================================
-
       if (response.ok && result.status === "accepted") {
         const lesionAnalysis = result.lesionAnalysis || null;
 
-        // Check that all three category scores arrived
         if (
           !lesionAnalysis ||
           !lesionAnalysis.probabilities ||
@@ -161,10 +174,12 @@ export default function PatientNewScreening() {
             // Image Gate result
             imageGate: result.imageGate || null,
 
-            message: lesionAnalysis.message || result.message,
+            message:
+              lesionAnalysis.message || result.message,
 
             // Patient information
             patientId,
+            patientName: user.name,
             age,
             gender,
             lesionSite,
@@ -174,6 +189,10 @@ export default function PatientNewScreening() {
             imagePreview,
             imageUrl: imagePreview,
             backendImageUrl: result.imageUrl,
+
+            // Saved screening information
+            scanId: result.scanId,
+            createdAt: result.createdAt,
           },
         });
 
@@ -181,7 +200,8 @@ export default function PatientNewScreening() {
       }
 
       throw new Error(
-        result.message || "Unable to process the uploaded image."
+        result.message ||
+          "Unable to process the uploaded image."
       );
 
     } catch (error) {
@@ -199,10 +219,7 @@ export default function PatientNewScreening() {
     }
   };
 
-  // ==========================================
   // USER INTERFACE
-  // ==========================================
-
   return (
     <div className="min-h-screen bg-[#F4F7FB] text-[#163B53]">
 
@@ -302,10 +319,8 @@ export default function PatientNewScreening() {
                 <input
                   type="text"
                   value={patientId}
-                  onChange={(e) => setPatientId(e.target.value)}
-                  className="w-full h-[40px] border border-gray-300 rounded-lg px-3 text-sm text-gray-700 outline-none focus:border-[#0D4D70]"
-                  placeholder="PAT-2342"
-                  disabled={isSubmitting}
+                  readOnly
+                  className="w-full h-[40px] border border-gray-300 rounded-lg px-3 text-sm text-gray-700 bg-gray-50 outline-none"
                 />
               </div>
 
@@ -322,7 +337,7 @@ export default function PatientNewScreening() {
                   value={age}
                   onChange={(e) => setAge(e.target.value)}
                   className="w-full h-[40px] border border-gray-300 rounded-lg px-3 text-sm text-gray-700 outline-none focus:border-[#0D4D70]"
-                  placeholder="45"
+                  placeholder="Enter age"
                   disabled={isSubmitting}
                 />
               </div>
@@ -339,6 +354,7 @@ export default function PatientNewScreening() {
                   className="w-full h-[40px] border border-gray-300 rounded-lg px-3 text-sm text-gray-700 bg-white outline-none focus:border-[#0D4D70]"
                   disabled={isSubmitting}
                 >
+                  <option value="">Select Gender</option>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
                   <option value="Other">Other</option>
@@ -371,7 +387,10 @@ export default function PatientNewScreening() {
 
             {/* ERROR MESSAGE */}
             {uploadError && (
-              <div className="mt-4 bg-red-50 border border-red-200 text-red-600 rounded-lg p-3 text-sm">
+              <div
+                role="alert"
+                className="mt-4 bg-red-50 border border-red-200 text-red-600 rounded-lg p-3 text-sm"
+              >
                 {uploadError}
               </div>
             )}
@@ -388,7 +407,9 @@ export default function PatientNewScreening() {
             >
               <Microscope size={17} />
 
-              {isSubmitting ? "Analyzing Image..." : "Check Image"}
+              {isSubmitting
+                ? "Analyzing Image..."
+                : "Check Image"}
             </button>
 
             {isSubmitting && (

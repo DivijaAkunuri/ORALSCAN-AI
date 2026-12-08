@@ -1,37 +1,16 @@
-import mongoose from "mongoose";
 
-const userSchema = new mongoose.Schema(
-  {
-    name: {
-      type: String,
-      required: true,
-    },
+import express from "express";
+import {
+  registerUser,
+  loginUser,
+} from "../controllers/authController.js";
 
-    email: {
-      type: String,
-      required: true,
-      unique: true,
-    },
+const router = express.Router();
 
-    password: {
-      type: String,
-      required: true,
-    },
+// Register a new user
+router.post("/register", registerUser);
 
-    role: {
-      type: String,
-      enum: ["Doctor", "Patient"],
-      default: "Patient",
-    },
-  },
-  {
-    timestamps: true,
-  }
-);
+// Login an existing user
+router.post("/login", loginUser);
 
-const User = mongoose.model(
-  "User",
-  userSchema
-);
-
-export default User;
+export default router;

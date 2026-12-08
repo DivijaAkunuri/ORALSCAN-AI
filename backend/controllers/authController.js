@@ -1,143 +1,156 @@
+
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import generateToken from "../utils/generateToken.js";
 
+// PASSWORD REQUIREMENTS
+const passwordRegex =
+  /^(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*]).{8,}$/;
+
+// Ensure existing patient accounts also have an ID.
+const ensurePatientId = async (user) => {
+  if (user.role === "Patient" && !user.patientId) {
+    const crypto = await import("crypto");
+
+    let patientId;
+    let exists = true;
+
+    while (exists) {
+      patientId =
+        "OS-" +
+        crypto.randomBytes(6).toString("hex").toUpperCase();
+
+      exists = await User.exists({ patientId });
+    }
+
+    user.patientId = patientId;
+    await user.save();
+  }
+
+  return user;
+};
 
 // REGISTER USER
-
-export const registerUser = async (
-  req,
-  res
-) => {
+export const registerUser = async (req, res) => {
   try {
-    const {
-      name,
-      email,
-      password,
-      role,
-    } = req.body;
+    const { name, email, password, role } = req.body;
 
-    // Check existing user
-
-    const userExists =
-      await User.findOne({
-        email,
+    if (!name || !email || !password) {
+      return res.status(400).json({
+        message: "Name, email and password are required.",
       });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!passwordRegex.test(password)) {
+      return res.status(400).json({
+        message:
+          "Password must contain at least 8 characters, one uppercase letter, one number and one special character (!@#$%^&*).",
+      });
+    }
+
+    const selectedRole = role || "Patient";
+
+    if (!["Doctor", "Patient"].includes(selectedRole)) {
+      return res.status(400).json({
+        message: "Invalid role selected.",
+      });
+    }
+
+    const userExists = await User.findOne({
+      email: normalizedEmail,
+    });
 
     if (userExists) {
-      return res.status(400).json({
-        message:
-          "User already exists",
+      return res.status(409).json({
+        message: "An account with this email already exists. Please sign in.",
       });
     }
 
-    // Password Validation
-    // Min 8 chars
-    // At least 1 number
-    // At least 1 special character
+    const hashedPassword = await bcrypt.hash(password, 10);
 
-    const passwordRegex =
-      /^(?=.*\d)(?=.*[!@#$%^&*]).{8,}$/;
+    const user = await User.create({
+      name: name.trim(),
+      email: normalizedEmail,
+      password: hashedPassword,
+      role: selectedRole,
+    });
 
-    if (
-      !passwordRegex.test(password)
-    ) {
-      return res.status(400).json({
-        message:
-          "Password must contain at least 8 characters, one number and one special character.",
-      });
-    }
+    return res.status(201).json({
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      patientId: user.patientId || null,
+      token: generateToken(user._id),
+    });
 
-    // Hash Password
-
-    const salt =
-      await bcrypt.genSalt(10);
-
-    const hashedPassword =
-      await bcrypt.hash(
-        password,
-        salt
-      );
-
-    // Create User
-
-    const user =
-      await User.create({
-        name,
-        email,
-        password:
-          hashedPassword,
-        role,
-      });
-
-    if (user) {
-      res.status(201).json({
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        token:
-          generateToken(
-            user._id
-          ),
-      });
-    } else {
-      res.status(400).json({
-        message:
-          "Invalid User Data",
-      });
-    }
   } catch (error) {
-    res.status(500).json({
-      message: error.message,
+    if (error.code === 11000) {
+      return res.status(409).json({
+        message: "An account with this email already exists.",
+      });
+    }
+
+    console.error("Registration error:", error);
+
+    return res.status(500).json({
+      message: "Registration failed. Please try again.",
     });
   }
 };
 
-
 // LOGIN USER
-
-export const loginUser = async (
-  req,
-  res
-) => {
+export const loginUser = async (req, res) => {
   try {
-    const {
-      email,
-      password,
-    } = req.body;
+    const { email, password } = req.body;
 
-    const user =
-      await User.findOne({
-        email,
-      });
-
-    if (
-      user &&
-      (await bcrypt.compare(
-        password,
-        user.password
-      ))
-    ) {
-      res.json({
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        token:
-          generateToken(
-            user._id
-          ),
-      });
-    } else {
-      res.status(401).json({
-        message:
-          "Invalid Email or Password",
+    if (!email || !password) {
+      return res.status(400).json({
+        message: "Please enter your email and password.",
       });
     }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const user = await User.findOne({
+      email: normalizedEmail,
+    });
+
+    if (!user) {
+      return res.status(404).json({
+        message: "Account not found. Please sign up first.",
+      });
+    }
+
+    const passwordMatches = await bcrypt.compare(
+      password,
+      user.password
+    );
+
+    if (!passwordMatches) {
+      return res.status(401).json({
+        message: "Incorrect password. Please try again.",
+      });
+    }
+
+    await ensurePatientId(user);
+
+    return res.status(200).json({
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      patientId: user.patientId || null,
+      token: generateToken(user._id),
+    });
+
   } catch (error) {
-    res.status(500).json({
-      message: error.message,
+    console.error("Login error:", error);
+
+    return res.status(500).json({
+      message: "Login failed. Please try again.",
     });
   }
 };

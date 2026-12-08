@@ -1,5 +1,85 @@
-import { useEffect, useState } from "react";
+
 import { useLocation, useNavigate } from "react-router-dom";
+
+const BACKEND_URL = "http://localhost:5000";
+
+const formatDate = (date) => {
+  if (!date) return "Not available";
+
+  return new Date(date).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+const formatScore = (value) => {
+  if (value === undefined || value === null || value === "") {
+    return "—";
+  }
+
+  const score = Number(value);
+
+  return Number.isFinite(score) ? `${score.toFixed(2)}%` : "—";
+};
+
+const getImageUrl = (imageUrl) => {
+  if (!imageUrl) return null;
+
+  if (
+    imageUrl.startsWith("http://") ||
+    imageUrl.startsWith("https://") ||
+    imageUrl.startsWith("blob:")
+  ) {
+    return imageUrl;
+  }
+
+  return `${BACKEND_URL}/${imageUrl.replace(/^\/+/, "")}`;
+};
+
+const getGuidance = (prediction) => {
+  const value = String(prediction || "").toLowerCase();
+
+  if (value === "normal") {
+    return [
+      "The AI screening did not identify a concerning category.",
+      "Continue routine dental care and follow the clinician's advice.",
+      "A Normal AI result does not rule out oral disease.",
+      "Any persistent or unusual oral changes should be assessed by a qualified clinician.",
+    ];
+  }
+
+  if (value.includes("pre-cancer")) {
+    return [
+      "Arrange an assessment with a dentist or oral medicine specialist.",
+      "A clinical examination is needed to evaluate this finding.",
+      "Further investigations or a biopsy may be recommended if appropriate.",
+      "This AI category does not establish a precancerous diagnosis.",
+    ];
+  }
+
+  if (value.includes("suspicious")) {
+    return [
+      "Arrange a timely assessment with a dentist or oral medicine specialist.",
+      "A suspicious lesion classification is not a confirmed diagnosis.",
+      "The clinician will decide whether further examination or testing is required.",
+      "Do not rely on the AI result alone.",
+    ];
+  }
+
+  if (value.includes("cancer")) {
+    return [
+      "Seek prompt assessment from a qualified healthcare professional.",
+      "A specialist can determine which clinical examinations and investigations are appropriate.",
+      "This AI classification does not confirm cancer.",
+      "Do not delay professional assessment while relying on this screening result.",
+    ];
+  }
+
+  return [
+    "Please consult a qualified healthcare professional to assess this screening result.",
+  ];
+};
 
 export default function ScreeningResult() {
   const navigate = useNavigate();
@@ -7,281 +87,120 @@ export default function ScreeningResult() {
 
   const data = location.state || {};
 
-  const [imageUrl, setImageUrl] = useState(data.imageUrl || null);
+  if (!location.state) {
+    return (
+      <div className="min-h-screen bg-[#F2F6FA] flex items-center justify-center p-6">
+        <div className="bg-white rounded-xl border border-[#DDE4EA] p-8 max-w-md text-center">
+          <h1 className="text-xl font-semibold text-[#16496B]">
+            No screening report selected
+          </h1>
 
-  useEffect(() => {
-    // If an image URL was passed from New Screening,
-    // keep it available on this page.
-    setImageUrl(data.imageUrl || null);
-  }, [data.imageUrl]);
+          <p className="text-sm text-gray-500 mt-3">
+            Open a screening from the doctor dashboard to view its saved details.
+          </p>
 
-  const patientId = data.patientId || "PAT-2342";
-  const age = data.age || "45";
-  const gender = data.gender || "Male";
-  const lesionSite = data.lesionSite || "Buccal Mucosa";
+          <button
+            onClick={() => navigate("/doctor")}
+            className="mt-6 px-5 py-2 bg-[#0D4D70] text-white rounded-lg"
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-  const scanDate =
-    data.scanDate ||
-    new Date().toLocaleDateString("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
+  const isRejected = data.status === "rejected";
 
-  /*
-    THESE ARE TEMPORARY FRONTEND DEMO VALUES.
+  const patientId =
+    data.patientId || data.patient?.patientId || "Not available";
 
-    Later, these will come from your trained AI model.
-  */
-  const probabilities = {
-    precancerous: 78.4,
-    normal: 14.2,
-    cancerous: 7.4,
-  };
+  const age =
+    data.age ?? data.patient?.age ?? "Not available";
 
-  const classification = "Pre-cancerous Lesion";
-  const risk = "Moderate Risk";
+  const gender =
+    data.gender || data.patient?.gender || "Not available";
 
-  return (
-    <div className="min-h-screen bg-[#F2F6FA] text-[#173F59]">
+  const lesionSite =
+    data.lesionSite || data.patient?.lesionSite || "Not available";
 
-      {/* ================= HEADER ================= */}
-      <header className="h-[54px] bg-white border-b border-[#DDE4EA] flex items-center px-7">
-        <button
-          onClick={() => navigate("/doctor")}
-          className="text-[#3C7295] text-sm font-medium hover:text-[#174C6D]"
-        >
-          ← Back
-        </button>
+  const patientName =
+    data.patientName || data.patient?.patientName || "Not available";
 
-        <span className="mx-3 text-gray-300">|</span>
+  const scanDate = formatDate(
+    data.createdAt || data.scanDate
+  );
 
-        <h1 className="text-[17px] font-semibold">
-          Screening Result
-        </h1>
-      </header>
+  // Prefer the temporary browser preview for rejected images.
+  const imageUrl =
+    data.imagePreview || getImageUrl(data.imageUrl);
 
+  // Rejected image screen: matches the Patient rejection layout.
+  if (isRejected) {
+    return (
+      <div className="min-h-screen bg-[#F2F6FA] text-[#173F59]">
+        <header className="h-[60px] bg-white border-b border-[#DDE4EA] flex items-center px-7">
+          <button
+            onClick={() => navigate("/doctor")}
+            className="text-[#3C7295] text-sm font-medium hover:text-[#174C6D]"
+          >
+            ← Back
+          </button>
 
-      {/* ================= MAIN ================= */}
-      <main className="p-6">
+          <span className="mx-3 text-gray-300">|</span>
 
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_255px] gap-5">
+          <h1 className="text-[18px] font-semibold">
+            Screening Result
+          </h1>
+        </header>
 
-          {/* ===================================================== */}
-          {/* LEFT SIDE */}
-          {/* ===================================================== */}
+        <main className="p-5 md:p-7">
+          <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_1fr_0.9fr] gap-5 items-stretch">
 
-          <div>
+            {/* LEFT: IMAGE REJECTION MESSAGE */}
+            <section className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm min-h-[560px]">
+              <div className="bg-red-50 border border-red-200 rounded-xl p-5">
+                <h2 className="text-base font-bold text-red-700">
+                  Image Rejected
+                </h2>
 
-            {/* ================= CLASSIFICATION CARD ================= */}
-            <section className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm">
-
-              {/* Title + Risk */}
-              <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
-
-                <div>
-                  <p className="text-[12px] tracking-wide text-gray-400 font-medium uppercase">
-                    Classification Result
-                  </p>
-
-                  <h1 className="text-[28px] font-semibold text-[#16496B] mt-1">
-                    {classification}
-                  </h1>
-                </div>
-
-                {/* Risk badge */}
-                <div className="bg-[#FFF3C6] text-[#8A6422] rounded-full px-4 py-2 text-[13px] font-medium whitespace-nowrap">
-                  ⚠ {risk}
-                </div>
-
-              </div>
-
-
-              {/* ================= PROBABILITY BARS ================= */}
-
-              <div className="mt-6 space-y-4">
-
-                {/* Pre-cancerous */}
-                <div>
-
-                  <div className="flex justify-between text-[13px] text-gray-500 mb-2">
-                    <span>Pre-cancerous</span>
-                    <span>{probabilities.precancerous}%</span>
-                  </div>
-
-                  <div className="h-[9px] bg-[#EDF1F4] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#F5A000] rounded-full"
-                      style={{
-                        width: `${probabilities.precancerous}%`,
-                      }}
-                    />
-                  </div>
-
-                </div>
-
-
-                {/* Normal */}
-                <div>
-
-                  <div className="flex justify-between text-[13px] text-gray-500 mb-2">
-                    <span>Normal</span>
-                    <span>{probabilities.normal}%</span>
-                  </div>
-
-                  <div className="h-[9px] bg-[#EDF1F4] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#18B487] rounded-full"
-                      style={{
-                        width: `${probabilities.normal}%`,
-                      }}
-                    />
-                  </div>
-
-                </div>
-
-
-                {/* Cancerous */}
-                <div>
-
-                  <div className="flex justify-between text-[13px] text-gray-500 mb-2">
-                    <span>Cancerous</span>
-                    <span>{probabilities.cancerous}%</span>
-                  </div>
-
-                  <div className="h-[9px] bg-[#EDF1F4] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#ED4A4A] rounded-full"
-                      style={{
-                        width: `${probabilities.cancerous}%`,
-                      }}
-                    />
-                  </div>
-
-                </div>
-
-              </div>
-
-
-              {/* ================= IMAGE / GRAD-CAM ================= */}
-
-              <div className="mt-5">
-
-                <p className="text-[13px] text-gray-500 mb-2">
-                  Grad-CAM Heatmap — Highlighted suspicious regions
+                <p className="text-sm text-gray-600 mt-3">
+                  {data.message || "Please upload a clear intraoral image."}
                 </p>
-
-                <div className="relative h-[250px] rounded-xl overflow-hidden bg-[#1E1007] border border-[#D7D7D7]">
-
-                  {imageUrl ? (
-                    <>
-                      {/* Uploaded lesion image */}
-                      <img
-                        src={imageUrl}
-                        alt="Uploaded oral lesion"
-                        className="absolute inset-0 w-full h-full object-contain bg-black"
-                      />
-
-                      {/* Temporary frontend visualization */}
-                      <div
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background:
-                            "radial-gradient(ellipse 28% 35% at 50% 48%, rgba(255,0,0,0.65) 0%, rgba(255,70,0,0.48) 25%, rgba(255,190,0,0.20) 45%, transparent 70%)",
-                        }}
-                      />
-
-                      {/* Dashed suspicious region */}
-                      <div className="absolute left-1/2 top-[48%] -translate-x-1/2 -translate-y-1/2 w-[230px] h-[105px] rounded-[50%] border-2 border-dashed border-yellow-300 opacity-80" />
-
-                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-black/45 px-3 py-1 rounded text-[11px] text-white">
-                        Suspicious region
-                      </div>
-                    </>
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-gray-400 text-sm">
-                      No lesion image available
-                    </div>
-                  )}
-
-                  {/* Heatmap legend */}
-                  <div className="absolute bottom-3 right-4 flex items-center gap-2">
-
-                    <span className="text-[9px] text-white">
-                      Low
-                    </span>
-
-                    <div
-                      className="w-[115px] h-[9px] rounded"
-                      style={{
-                        background:
-                          "linear-gradient(to right, #143cff, #00e86b, #ffe600, #ff0000)",
-                      }}
-                    />
-
-                    <span className="text-[9px] text-white">
-                      High
-                    </span>
-
-                  </div>
-
-                </div>
-
               </div>
-
             </section>
 
-
-            {/* ================= RECOMMENDATIONS ================= */}
-
-            <section className="bg-white rounded-xl border border-[#DDE4EA] mt-5 p-5 shadow-sm">
-
-              <h2 className="text-[13px] font-bold tracking-wide text-gray-600 uppercase mb-4">
-                Recommendations
+            {/* MIDDLE: UPLOADED IMAGE */}
+            <section className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm min-h-[560px]">
+              <h2 className="text-[14px] font-bold text-[#244B62] mb-5">
+                Uploaded Image
               </h2>
 
-              <div className="space-y-0">
-
-                <Recommendation
-                  color="bg-[#F2A900]"
-                  text="Refer to an oral oncologist or pathologist within 2–4 weeks for histopathological biopsy confirmation."
-                />
-
-                <Recommendation
-                  color="bg-[#247AA3]"
-                  text="Document lesion dimensions and monitor for rapid growth, bleeding, or texture changes before specialist visit."
-                />
-
-                <Recommendation
-                  color="bg-[#20B486]"
-                  text="Advise patient to avoid tobacco, alcohol, and betel nut consumption — known risk factors for progression."
-                />
-
-                <Recommendation
-                  color="bg-[#777F87]"
-                  text="Schedule a follow-up screening in 3 months if biopsy results are inconclusive."
-                />
-
+              <div className="rounded-lg overflow-hidden bg-[#1E2932] h-[420px] flex items-center justify-center">
+                {imageUrl ? (
+                  <img
+                    src={imageUrl}
+                    alt="Rejected uploaded image"
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <p className="text-gray-400 text-sm">
+                    No uploaded image available
+                  </p>
+                )}
               </div>
-
             </section>
 
-          </div>
-
-
-          {/* ===================================================== */}
-          {/* RIGHT SIDE */}
-          {/* ===================================================== */}
-
-          <aside className="space-y-4">
-
-            {/* ================= PATIENT INFO ================= */}
-
-            <section className="bg-white rounded-xl border border-[#DDE4EA] p-5 shadow-sm">
-
-              <h2 className="text-[12px] font-bold tracking-wide text-gray-400 uppercase mb-4">
-                Patient Info
+            {/* RIGHT: PATIENT INFORMATION */}
+            <aside className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm min-h-[560px]">
+              <h2 className="text-[13px] font-bold tracking-wide text-gray-400 uppercase mb-8">
+                Patient Information
               </h2>
+
+              <InfoRow
+                label="Patient Name"
+                value={patientName}
+              />
 
               <InfoRow
                 label="Patient ID"
@@ -290,7 +209,9 @@ export default function ScreeningResult() {
 
               <InfoRow
                 label="Age"
-                value={`${age} yrs`}
+                value={
+                  age === "Not available" ? age : `${age} yrs`
+                }
               />
 
               <InfoRow
@@ -308,93 +229,312 @@ export default function ScreeningResult() {
                 value={scanDate}
               />
 
-            </section>
+              <InfoRow
+                label="Report ID"
+                value="Not available"
+              />
 
+              <button
+                onClick={() => navigate("/doctor/new-screening")}
+                className="w-full h-[46px] mt-7 bg-[#0D4D70] hover:bg-[#093D59] text-white rounded-lg text-sm font-medium transition"
+              >
+                + New Screening
+              </button>
+            </aside>
+          </div>
 
-            {/* ================= MODEL INFO ================= */}
+          {/* DISCLAIMER */}
+          <section className="mt-5 bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm min-h-[110px]">
+            <p className="text-[13px] font-bold text-[#244B62] mb-3">
+              Important Disclaimer
+            </p>
 
-            <section className="bg-white rounded-xl border border-[#DDE4EA] p-5 shadow-sm">
+            <p className="text-[12px] text-gray-500 leading-6">
+              This result is generated by a trained model to provide an
+              initial screening only. It is not a medical diagnosis. The
+              result may not always be accurate, so please do not rely on it
+              alone. If you notice any unusual changes in the mouth, consult
+              a qualified dentist or doctor for proper examination and advice.
+            </p>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
-              <h2 className="text-[12px] font-bold tracking-wide text-gray-400 uppercase mb-4">
-                Model Info
+  // Existing successful screening result.
+  const prediction = data.prediction || "Not available";
+  const probabilities = data.probabilities || {};
+
+  const normal =
+    probabilities.normal ?? probabilities.Normal;
+
+  const precancerous =
+    probabilities.precancerous ??
+    probabilities["Pre-cancerous"];
+
+  const cancerous =
+    probabilities.cancerous ?? probabilities.Cancerous;
+
+  const scores = [
+    {
+      label: "Normal",
+      value: normal,
+      color: "bg-[#18A77C]",
+      textColor: "text-[#13845F]",
+    },
+    {
+      label: "Pre-cancerous",
+      value: precancerous,
+      color: "bg-[#F5A000]",
+      textColor: "text-[#B36A00]",
+    },
+    {
+      label: "Cancerous",
+      value: cancerous,
+      color: "bg-[#ED4A4A]",
+      textColor: "text-[#D62F2F]",
+    },
+  ];
+
+  const guidance = getGuidance(prediction);
+
+  const categoryColor =
+    prediction.toLowerCase() === "normal"
+      ? "bg-[#E9F9F0] text-[#16834F]"
+      : prediction.toLowerCase().includes("cancer")
+      ? "bg-[#FDECEC] text-[#C73535]"
+      : "bg-[#FFF4DF] text-[#A66B0A]";
+
+  return (
+    <div className="min-h-screen bg-[#F2F6FA] text-[#173F59]">
+      <header className="h-[54px] bg-white border-b border-[#DDE4EA] flex items-center px-7">
+        <button
+          onClick={() => navigate(-1)}
+          className="text-[#3C7295] text-sm font-medium hover:text-[#174C6D]"
+        >
+          ← Back
+        </button>
+
+        <span className="mx-3 text-gray-300">|</span>
+
+        <h1 className="text-[17px] font-semibold">
+          Screening Result
+        </h1>
+      </header>
+
+      <main className="p-5 md:p-7">
+        <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.9fr_0.85fr] gap-5 items-stretch">
+
+          {/* LEFT: CLASSIFICATION AND CONFIDENCE */}
+          <section className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm">
+            <p className="text-[12px] tracking-wide text-gray-400 font-semibold uppercase">
+              Predicted Category
+            </p>
+
+            <div className="mt-3">
+              <span className={`inline-block px-4 py-2 rounded-lg text-[16px] font-semibold ${categoryColor}`}>
+                {prediction}
+              </span>
+            </div>
+
+            <div className="mt-7 rounded-xl bg-[#F3F8F9] p-5">
+              <p className="text-[13px] text-gray-500">
+                Confidence Score
+              </p>
+
+              <h2 className="text-[34px] font-bold text-[#16496B] mt-2">
+                {formatScore(data.confidence)}
+              </h2>
+            </div>
+
+            <div className="mt-9">
+              <h2 className="text-[14px] font-bold text-[#244B62] mb-7">
+                Classification
               </h2>
 
-              <InfoRow
-                label="Architecture"
-                value="MobileNetV2"
-              />
+              <div className="space-y-9">
+                {scores.map((score) => {
+                  const numericScore = Number(score.value);
 
-              <InfoRow
-                label="Transfer Learning"
-                value="ImageNet"
-              />
+                  const validScore =
+                    score.value !== undefined &&
+                    score.value !== null &&
+                    Number.isFinite(numericScore)
+                      ? Math.min(100, Math.max(0, numericScore))
+                      : 0;
 
-              <InfoRow
-                label="Explainability"
-                value="Grad-CAM"
-              />
+                  return (
+                    <div key={score.label}>
+                      <div className="flex justify-between items-center text-[13px] mb-3">
+                        <span className="font-semibold text-[#244B62]">
+                          {score.label}
+                        </span>
 
-              <InfoRow
-                label="Inference Time"
-                value="1.2s"
-              />
+                        <span className={`font-semibold ${score.textColor}`}>
+                          {formatScore(score.value)}
+                        </span>
+                      </div>
 
-            </section>
+                      <div className="h-[13px] bg-[#EDF1F4] rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${score.color} rounded-full`}
+                          style={{ width: `${validScore}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
 
+          {/* MIDDLE: UPLOADED IMAGE */}
+          <section className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm">
+            <h2 className="text-[14px] font-bold text-[#244B62] mb-5">
+              Uploaded Image
+            </h2>
 
-            {/* ================= NEW SCREENING ================= */}
+            <div className="w-full h-[420px] rounded-xl overflow-hidden bg-[#1D2A32] flex items-center justify-center">
+              {imageUrl ? (
+                <img
+                  src={imageUrl}
+                  alt="Uploaded oral screening"
+                  className="w-full h-full object-contain"
+                  onError={(event) => {
+                    console.error(
+                      "Unable to load screening image:",
+                      event.currentTarget.src
+                    );
+                    event.currentTarget.style.display = "none";
+                    event.currentTarget.nextSibling.style.display = "flex";
+                  }}
+                />
+              ) : null}
+
+              <div
+                className="text-center text-gray-300 text-sm p-5"
+                style={{ display: imageUrl ? "none" : "flex" }}
+              >
+                No uploaded image available
+              </div>
+            </div>
+
+            <p className="text-[11px] text-gray-400 mt-3">
+              Original image saved with this screening report.
+            </p>
+          </section>
+
+          {/* RIGHT: PATIENT INFORMATION */}
+          <section className="bg-white rounded-xl border border-[#DDE4EA] p-6 shadow-sm">
+            <h2 className="text-[13px] font-bold tracking-wide text-gray-400 uppercase mb-7">
+              Patient Information
+            </h2>
+
+            <InfoRow
+              label="Patient Name"
+              value={patientName}
+            />
+
+            <InfoRow
+              label="Patient ID"
+              value={patientId}
+            />
+
+            <InfoRow
+              label="Age"
+              value={
+                age !== "Not available" ? `${age} yrs` : age
+              }
+            />
+
+            <InfoRow
+              label="Gender"
+              value={gender}
+            />
+
+            <InfoRow
+              label="Lesion Site"
+              value={lesionSite}
+            />
+
+            <InfoRow
+              label="Scan Date"
+              value={scanDate}
+            />
+
+            <InfoRow
+              label="Report ID"
+              value={
+                data.scanId
+                  ? String(data.scanId).slice(-8)
+                  : data._id
+                  ? String(data._id).slice(-8)
+                  : "Not available"
+              }
+            />
 
             <button
               onClick={() => navigate("/doctor/new-screening")}
-              className="w-full h-[43px] bg-[#0D4D70] hover:bg-[#093D59] text-white rounded-xl text-sm font-medium transition"
+              className="w-full h-[49px] mt-8 bg-[#0D4D70] hover:bg-[#093D59] text-white rounded-xl text-sm font-semibold transition"
             >
               + New Screening
             </button>
-
-          </aside>
-
+          </section>
         </div>
 
-      </main>
+        {/* DISCLAIMER */}
+        <section className="bg-white rounded-xl border border-[#DDE4EA] mt-5 p-6 shadow-sm">
+          <h2 className="text-[13px] font-bold text-[#244B62] mb-4">
+            Important Disclaimer
+          </h2>
 
+          <p className="text-[12px] leading-6 text-gray-500">
+            This result is generated by an experimental AI screening model
+            for initial screening only. It is not a medical diagnosis.
+            Predictions may be inaccurate and should not be relied upon
+            alone. Clinical examination and appropriate investigations
+            by a qualified healthcare professional are required for diagnosis.
+          </p>
+        </section>
+
+        {/* SUGGESTED NEXT STEPS */}
+        <section className="bg-white rounded-xl border border-[#DDE4EA] mt-5 p-6 shadow-sm">
+          <h2 className="text-[13px] font-bold tracking-wide text-gray-600 uppercase mb-3">
+            Suggested Next Steps
+          </h2>
+
+          {guidance.map((item, index) => (
+            <Recommendation key={index} text={item} />
+          ))}
+        </section>
+      </main>
     </div>
   );
 }
 
-
-/* ========================================================= */
-/* SMALL COMPONENTS */
-/* ========================================================= */
-
 function InfoRow({ label, value }) {
   return (
-    <div className="flex justify-between gap-4 mb-3 last:mb-0">
-
+    <div className="flex justify-between gap-4 py-4 border-b border-gray-100 last:border-b-0">
       <span className="text-[12px] text-gray-400">
         {label}
       </span>
 
-      <span className="text-[12px] text-[#244B62] font-medium text-right">
+      <span className="text-[12px] text-[#244B62] font-semibold text-right break-all">
         {value}
       </span>
-
     </div>
   );
 }
 
-
-function Recommendation({ color, text }) {
+function Recommendation({ text }) {
   return (
     <div className="flex gap-3 items-start py-3 border-b last:border-b-0 border-gray-100">
-
-      <span
-        className={`w-[7px] h-[7px] rounded-full ${color} mt-[6px] flex-shrink-0`}
-      />
+      <span className="w-[7px] h-[7px] rounded-full bg-[#247AA3] mt-[6px] flex-shrink-0" />
 
       <p className="text-[13px] text-gray-500 leading-5">
         {text}
       </p>
-
     </div>
   );
 }
